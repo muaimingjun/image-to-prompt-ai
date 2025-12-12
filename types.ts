@@ -1,5 +1,5 @@
 
-export type ModelType = 'general' | 'flux' | 'midjourney' | 'sd';
+export type ModelType = 'general' | 'flux' | 'midjourney' | 'sd' | 'douyin';
 
 export type LLMModel = 'gemini-2.5-flash' | 'gemini-3-pro-preview';
 export type ImageGenModel = 'gemini-3-pro-image-preview' | 'gemini-2.5-flash-image' | 'imagen-4.0-generate-001';
@@ -20,7 +20,7 @@ export interface AnalysisState {
   result: PromptResult | null;
 }
 
-export type HistoryType = 'image' | 'video' | 'text';
+export type HistoryType = 'image' | 'video' | 'text' | 'douyin_plan';
 
 export interface HistoryItem {
   id: string;

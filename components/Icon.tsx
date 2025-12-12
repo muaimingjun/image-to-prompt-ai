@@ -32,7 +32,8 @@ import {
   LayoutGrid,
   Download,
   Maximize2,
-  Minimize2
+  Minimize2,
+  TrendingUp
 } from 'lucide-react';
 
 export const UploadIcon = ({ className }: { className?: string }) => <Upload className={className} />;
@@ -68,3 +69,4 @@ export const GridIcon = ({ className }: { className?: string }) => <LayoutGrid c
 export const DownloadIcon = ({ className }: { className?: string }) => <Download className={className} />;
 export const MaximizeIcon = ({ className }: { className?: string }) => <Maximize2 className={className} />;
 export const MinimizeIcon = ({ className }: { className?: string }) => <Minimize2 className={className} />;
+export const TrendingUpIcon = ({ className }: { className?: string }) => <TrendingUp className={className} />;

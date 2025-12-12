@@ -280,6 +280,82 @@ export const generatePromptFromText = async (
   }
 }
 
+export const generateDouyinPlan = async (
+  niche: string,
+  element: string,
+  targetAudience: string,
+  apiKey?: string,
+  language: string = 'zh',
+  llmModel: LLMModel = 'gemini-2.5-flash'
+): Promise<string> => {
+  try {
+    const key = apiKey || process.env.API_KEY;
+    if (!key) throw new Error("API Key is missing.");
+
+    const ai = new GoogleGenAI({ apiKey: key });
+    
+    const prompt = `
+    Input Details:
+    - 赛道 (Niche): ${niche}
+    - 核心元素 (Core Element): ${element}
+    - 目标人群 (Target Audience): ${targetAudience}
+    
+    Output Language: Simplified Chinese (简体中文)
+    `;
+
+    const systemInstruction = `
+    你是一位**抖音运营专家**和**爆款内容策划师**，专注于**“抖音玩法合伙人计划”**（Douyin Gameplay Partner Program）。
+    
+    **核心目标**：设计一个**高跟拍率、易模仿、传播性强**的玩法方案。
+    “玩法”的核心在于**让别人玩**，而不仅仅是让别人看。必须具备低门槛、强互动、模板化的特点。
+    
+    **输出结构（必须遵循 Markdown 格式）**：
+    
+    # 🚀 玩法方案主题：[更有吸引力的标题]
+    
+    ## 1. 💡 爆款逻辑拆解
+    - **跟拍驱动力**：为什么普通用户愿意拍同款？（如：简单好看、蹭热点、反差巨大、表达情绪）
+    - **易模仿性**：操作门槛评估（越低越好）。
+    - **核心钩子**：BGM卡点、特定特效、或固定文案格式。
+    
+    ## 2. 🎬 内容策划与脚本
+    - **视频时长**：建议 7-15秒。
+    - **画面构成**：
+      - [0-2s] 黄金前三秒：吸睛动作或视觉冲击。
+      - [3s-End] 玩法展示：核心动作/变装/特效展示。
+    - **BGM建议**：[具体风格或卡点要求]
+    - **拍摄道具/准备**：[列出简单的道具]
+    
+    ## 3. 💬 互动与文案设计
+    - **视频标题**：3个爆款备选标题（包含悬念或引导）。
+    - **评论区引导**：如何制造“神评”或引导用户艾特好友。
+    - **专属话题**：#话题1 #话题2
+    
+    ## 4. 📈 营销推广全案
+    - **发布时间**：最佳发布时段建议。
+    - **冷启动策略**：前30分钟怎么做数据（如找亲友发弹幕、评论）。
+    - **dou+投放建议**：如果投放，选择什么人群标签？
+    `;
+
+    const response = await ai.models.generateContent({
+      model: llmModel,
+      contents: { parts: [{ text: prompt }] },
+      config: {
+        systemInstruction: systemInstruction,
+        temperature: 0.8, // Slightly creative
+      }
+    });
+
+    const text = response.text;
+    if (!text) throw new Error("No response text.");
+    return text.trim();
+
+  } catch (error: any) {
+    console.error("Douyin Plan Error:", error);
+    throw new Error(error.message || "Plan generation failed.");
+  }
+}
+
 export const generateImageFromPrompt = async (
   prompt: string,
   aspectRatio: string, // "1:1", "3:4", "4:3", "9:16", "16:9"
