@@ -1,5 +1,5 @@
 {
-  "name": "Copy of Image to Prompt AI",
+  "name": "Image to Prompt AI",
   "description": "An intelligent tool that analyzes images and generates accurate text-to-image prompts for Stable Diffusion, Midjourney, and FLUX using Gemini Vision.",
   "requestFramePermissions": []
 }

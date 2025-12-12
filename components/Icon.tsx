@@ -22,7 +22,17 @@ import {
   ArrowRight,
   Key,
   Video,
-  X
+  X,
+  History,
+  Trash2,
+  Dice5,
+  Layers,
+  Palette,
+  Aperture,
+  LayoutGrid,
+  Download,
+  Maximize2,
+  Minimize2
 } from 'lucide-react';
 
 export const UploadIcon = ({ className }: { className?: string }) => <Upload className={className} />;
@@ -48,3 +58,13 @@ export const ArrowRightIcon = ({ className }: { className?: string }) => <ArrowR
 export const KeyIcon = ({ className }: { className?: string }) => <Key className={className} />;
 export const VideoIcon = ({ className }: { className?: string }) => <Video className={className} />;
 export const XIcon = ({ className }: { className?: string }) => <X className={className} />;
+export const HistoryIcon = ({ className }: { className?: string }) => <History className={className} />;
+export const TrashIcon = ({ className }: { className?: string }) => <Trash2 className={className} />;
+export const DiceIcon = ({ className }: { className?: string }) => <Dice5 className={className} />;
+export const LayersIcon = ({ className }: { className?: string }) => <Layers className={className} />;
+export const PaletteIcon = ({ className }: { className?: string }) => <Palette className={className} />;
+export const ApertureIcon = ({ className }: { className?: string }) => <Aperture className={className} />;
+export const GridIcon = ({ className }: { className?: string }) => <LayoutGrid className={className} />;
+export const DownloadIcon = ({ className }: { className?: string }) => <Download className={className} />;
+export const MaximizeIcon = ({ className }: { className?: string }) => <Maximize2 className={className} />;
+export const MinimizeIcon = ({ className }: { className?: string }) => <Minimize2 className={className} />;

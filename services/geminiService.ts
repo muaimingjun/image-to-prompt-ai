@@ -1,5 +1,5 @@
 import { GoogleGenAI, Type, Schema } from "@google/genai";
-import { PromptResult, ModelType } from "../types";
+import { PromptResult, ModelType, LLMModel, ImageGenModel } from "../types";
 
 const BASE_SYSTEM_INSTRUCTION = `
 You are an expert AI Prompt Engineer. Your task is to analyze inputs and generate high-quality text-to-image or text-to-video prompts.
@@ -55,16 +55,26 @@ const getSystemInstruction = (modelType: ModelType | 'sora', languageCode: strin
       break;
     case 'sora':
       specificInstruction = `
-      **Target Model: Sora (Video Generation)**
-      - Task: Analyze the input video and generate a detailed text-to-video prompt to recreate it.
-      - Style: Highly descriptive, narrative flow, focusing on motion and temporal changes.
-      - Structure:
-        1. Main Subject & Action: What is happening? Who is doing what?
-        2. Environment & Background: Where is it taking place?
-        3. Camera Movement: Drone shot, dolly zoom, tracking shot, static, etc.
-        4. Lighting & Atmosphere: Cinematic, golden hour, neon, cyberpunk, etc.
-        5. Visual Details: Clothing, textures, colors.
-      - IMPORTANT: Describe the *movement* and *flow* of the video clearly.
+      **Target Model: Sora (OpenAI) / High-End Video Generation**
+      
+      **Prompt Structure Options:**
+      1. **Storyboard Mode (Preferred for complex sequences)**:
+         - Use when the input video has cuts, scene changes, or complex transitions.
+         - Format: \`[Duration] Description\`
+         - **Total Duration Specs**: Target exactly **10s**, **15s**, or **25s** total.
+         - Example:
+           [5.0s] Opening: Wide shot of a busy futuristic city street, camera pans down.
+           [5.0s] Transition: A cybernetic cat jumps from a rooftop, landing gracefully.
+           
+      2. **Narrative Mode (Default for continuous shots)**:
+         - Use natural language to describe a single continuous scene.
+         - Example: "A cinematic drone shot flying through a canyon at sunset..."
+
+      **Mandatory Elements**:
+      - **Cinematography**: Camera movement (dolly, truck, pan), lens choices (wide angle, macro), and perspective.
+      - **Lighting**: Time of day, light quality (hard, soft, volumetric), shadows.
+      - **Physics & Motion**: Describe how objects move, weight, momentum, and fluid dynamics.
+      - **Tone**: Professional and objective.
       `;
       break;
     case 'general':
@@ -78,12 +88,20 @@ const getSystemInstruction = (modelType: ModelType | 'sora', languageCode: strin
   }
 
   const langInstruction = `IMPORTANT: The 'prompt' field MUST be written in ${targetLanguage}. Translate all visual descriptions, technical terms, and styles into natural sounding ${targetLanguage}.`;
+  
+  const constraints = `
+  **Constraints:**
+  - Express accurately and precisely.
+  - Do NOT artificially limit the character count. The prompt should be as long as necessary to be accurate and comprehensive.
+  - Prioritize detail and adherence to the visual content.
+  `;
 
   return `${BASE_SYSTEM_INSTRUCTION}
   
   ${specificInstruction}
 
   ${langInstruction}
+  ${constraints}
 
   **Output Rules:**
   - **prompt**: The optimized prompt for the selected model (${targetLanguage}).
@@ -117,7 +135,9 @@ export const generatePromptFromImage = async (
   mimeType: string,
   modelType: ModelType = 'general',
   language: string = 'en',
-  apiKey?: string
+  apiKey?: string,
+  customNegativePrompt?: string,
+  llmModel: LLMModel = 'gemini-2.5-flash'
 ): Promise<PromptResult> => {
   try {
     const key = apiKey || process.env.API_KEY;
@@ -127,11 +147,16 @@ export const generatePromptFromImage = async (
 
     const ai = new GoogleGenAI({ apiKey: key });
     
+    let textPrompt = `Analyze this image and generate a prompt in ${LANGUAGE_NAMES[language] || 'English'}.`;
+    if (customNegativePrompt && customNegativePrompt.trim().length > 0) {
+      textPrompt += ` The user also wants to ensure the following elements are excluded or negatively prompted: "${customNegativePrompt}". Incorporate these constraints into the 'negative_prompt' field where applicable.`;
+    }
+
     const response = await ai.models.generateContent({
-      model: "gemini-2.5-flash",
+      model: llmModel,
       contents: {
         parts: [
-          { text: `Analyze this image and generate a prompt in ${LANGUAGE_NAMES[language] || 'English'}.` },
+          { text: textPrompt },
           { inlineData: { data: base64Image, mimeType: mimeType } },
         ],
       },
@@ -157,7 +182,9 @@ export const generatePromptFromVideo = async (
   base64Video: string,
   mimeType: string,
   language: string = 'en',
-  apiKey?: string
+  apiKey?: string,
+  customNegativePrompt?: string,
+  llmModel: LLMModel = 'gemini-2.5-flash'
 ): Promise<PromptResult> => {
   try {
     const key = apiKey || process.env.API_KEY;
@@ -167,12 +194,24 @@ export const generatePromptFromVideo = async (
 
     const ai = new GoogleGenAI({ apiKey: key });
     
+    let textPrompt = `You are a professional cinematographer and prompt engineer. Analyze this video frame-by-frame. 
+    Generate a highly detailed prompt optimized for Sora.
+    Language: ${LANGUAGE_NAMES[language] || 'English'}.
+    
+    If the video contains distinct scenes or cuts, use the Storyboard Format ([Duration] Description).
+    If it is a single continuous shot, use the Narrative Mode.
+    `;
+    
+    if (customNegativePrompt && customNegativePrompt.trim().length > 0) {
+      textPrompt += ` The user also wants to ensure the following elements are excluded/avoided: "${customNegativePrompt}".`;
+    }
+
     // Using gemini-2.5-flash which supports multimodal inputs (video)
     const response = await ai.models.generateContent({
-      model: "gemini-2.5-flash",
+      model: llmModel, // Warning: Gemini 3 Pro might support video differently, but for now assuming compatible interface for 2.5
       contents: {
         parts: [
-          { text: `Analyze this video and generate a Sora-optimized prompt in ${LANGUAGE_NAMES[language] || 'English'}. Focus on camera movement, physics, and detailed scene description.` },
+          { text: textPrompt },
           { inlineData: { data: base64Video, mimeType: mimeType } },
         ],
       },
@@ -196,7 +235,9 @@ export const generatePromptFromVideo = async (
 
 export const generatePromptFromText = async (
   inputIdea: string,
-  apiKey?: string
+  apiKey?: string,
+  language: string = 'zh',
+  llmModel: LLMModel = 'gemini-2.5-flash'
 ): Promise<string> => {
    try {
     const key = apiKey || process.env.API_KEY;
@@ -205,19 +246,22 @@ export const generatePromptFromText = async (
     }
 
     const ai = new GoogleGenAI({ apiKey: key });
+    const targetLanguage = LANGUAGE_NAMES[language] || 'Simplified Chinese';
     
     const response = await ai.models.generateContent({
-      model: "gemini-2.5-flash",
+      model: llmModel,
       contents: {
         parts: [
-          { text: `Expand the following short idea into a highly detailed, high-quality text-to-image prompt suitable for Stable Diffusion or Midjourney. 
+          { text: `Expand the following idea into a high-quality text-to-image prompt suitable for Stable Diffusion or Midjourney. 
           
           Input Idea: "${inputIdea}"
           
           Requirements:
           1. Provide ONLY the final prompt text.
           2. Include details about subject, lighting, medium (e.g. photography, illustration), style, and quality boosters (e.g. 8k, masterpiece).
-          3. Write the prompt in English.
+          3. Write the prompt in ${targetLanguage}.
+          4. Ensure the expression is accurate, detailed, and visually evocative.
+          5. NO strict character limit, but keep it focused and useful.
           ` },
         ],
       },
@@ -233,5 +277,100 @@ export const generatePromptFromText = async (
   } catch (error: any) {
     console.error("Gemini API Error:", error);
     throw new Error(error.message || "Text expansion failed.");
+  }
+}
+
+export const generateImageFromPrompt = async (
+  prompt: string,
+  aspectRatio: string, // "1:1", "3:4", "4:3", "9:16", "16:9"
+  resolution: string, // "1K", "2K"
+  apiKey?: string,
+  model: ImageGenModel = 'gemini-3-pro-image-preview',
+  referenceImage?: { data: string; mimeType: string } // Support for Image-to-Image
+): Promise<string> => {
+  try {
+    const key = apiKey || process.env.API_KEY;
+    if (!key) {
+      throw new Error("API Key is missing. Please set your Google Gemini API Key.");
+    }
+
+    const ai = new GoogleGenAI({ apiKey: key });
+
+    // Handle Imagen Model
+    if (model === 'imagen-4.0-generate-001') {
+       // Imagen 3 Image Generation
+       // Note: Imagen typically doesn't support reference images in the same way via this simple SDK call yet for simple prompt generation
+       // If reference image is present, we might want to warn or skip, but let's just use prompt for now unless specifically handled.
+       const response = await ai.models.generateImages({
+          model: model,
+          prompt: prompt,
+          config: {
+            numberOfImages: 1,
+            aspectRatio: aspectRatio,
+            outputMimeType: 'image/jpeg' 
+          }
+       });
+       const base64 = response.generatedImages?.[0]?.image?.imageBytes;
+       if (!base64) throw new Error("No image generated from Imagen.");
+       return `data:image/jpeg;base64,${base64}`;
+    } 
+    
+    // Handle Gemini Models (2.5 Flash Image, 3 Pro Image)
+    const imageConfig: any = {
+      aspectRatio: aspectRatio,
+    };
+    
+    // imageSize is only supported by gemini-3-pro-image-preview
+    if (model === 'gemini-3-pro-image-preview') {
+      imageConfig.imageSize = resolution;
+    }
+
+    const parts: any[] = [{ text: prompt }];
+
+    // If reference image exists, add it to parts
+    if (referenceImage) {
+      parts.push({
+        inlineData: {
+          mimeType: referenceImage.mimeType,
+          data: referenceImage.data
+        }
+      });
+    }
+
+    const response = await ai.models.generateContent({
+      model: model,
+      contents: {
+        parts: parts,
+      },
+      config: {
+        imageConfig: imageConfig
+      },
+    });
+
+    // Extract image part
+    for (const part of response.candidates?.[0]?.content?.parts || []) {
+      if (part.inlineData) {
+        const base64EncodeString: string = part.inlineData.data;
+        return `data:image/png;base64,${base64EncodeString}`;
+      }
+    }
+    
+    throw new Error("No image data received in response.");
+  } catch (error: any) {
+    console.error("Gemini API Error (Image Gen):", error);
+    
+    // Extract message from various potential error structures
+    let msg = error.message || "";
+    if (error.statusDetails && error.statusDetails.length > 0) {
+      // Sometimes errors come as objects inside statusDetails
+      msg += " " + JSON.stringify(error.statusDetails);
+    }
+    
+    // Robust 403 / Permission handling
+    if (msg.includes("403") || msg.includes("PERMISSION_DENIED") || error.code === 403) {
+      throw new Error(`Permission Denied (403): Your API Key does not have access to '${model}'. Please try selecting 'Gemini 2.5 Flash' which is usually free.`);
+    }
+    
+    throw new Error(msg || "Image generation failed.");
   }
 }

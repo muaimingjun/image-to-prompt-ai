@@ -2,9 +2,12 @@ import React, { useState, useEffect } from 'react';
 import ImageUploader from './components/ImageUploader';
 import VideoUploader from './components/VideoUploader';
 import PromptResultCard from './components/PromptResultCard';
+import PromptBuilder from './components/PromptBuilder';
 import ApiKeyModal from './components/ApiKeyModal';
+import HistoryModal from './components/HistoryModal';
+import ImageGeneratorModal from './components/ImageGeneratorModal';
 import { generatePromptFromImage, generatePromptFromText, generatePromptFromVideo } from './services/geminiService';
-import { AnalysisState, ModelType } from './types';
+import { AnalysisState, ModelType, HistoryItem, PromptResult, LLMModel } from './types';
 import { 
   LangIcon, 
   PhotoIcon as ImageIcon, 
@@ -20,7 +23,10 @@ import {
   RotateCcwIcon,
   RotateCwIcon,
   KeyIcon,
-  VideoIcon
+  VideoIcon,
+  HistoryIcon,
+  GridIcon,
+  ZapIcon
 } from './components/Icon';
 
 const MODELS = [
@@ -28,6 +34,11 @@ const MODELS = [
   { id: 'flux', name: 'Flux', desc: '针对 Flux AI 模型优化' },
   { id: 'midjourney', name: 'Midjourney', desc: 'Midjourney 定制参数' },
   { id: 'stable_diffusion', name: 'Stable Diffusion', desc: 'SD 模型格式化' }
+];
+
+const ANALYSIS_MODELS: {id: LLMModel, name: string}[] = [
+  { id: 'gemini-2.5-flash', name: 'Gemini 2.5 Flash (Fast)' },
+  { id: 'gemini-3-pro-preview', name: 'Gemini 3 Pro (Smartest)' },
 ];
 
 const PROMPT_LANGUAGES = [
@@ -54,12 +65,15 @@ const TEXTS: Record<string, any> = {
     title_image: '免费图片转提示词生成器',
     title_text: 'AI 文本转提示词生成器',
     title_video: 'Sora 视频转提示词生成器',
+    title_builder: 'AI 提示词填充构建器',
     subtitle_image: '将图片转换为提示词，以生成您自己的图片',
     subtitle_text: '从简单的想法生成详细的 Stable Diffusion 和 Midjourney 提示词',
     subtitle_video: '分析视频内容，生成适合 Sora 等模型的详细视频生成提示词',
+    subtitle_builder: '使用结构化模版和随机灵感快速构建高质量提示词',
     tab_image: '图片转提示词',
     tab_text: '文本转提示词',
     tab_video: '视频转提示词',
+    tab_builder: '提示词填充',
     upload_btn: '上传图片',
     upload_video_btn: '上传视频',
     url_btn: '输入图片 URL',
@@ -89,18 +103,26 @@ const TEXTS: Record<string, any> = {
     result_label: '结果',
     footer_text: '想要分析图像的特定方面，如艺术风格或描述图像中的人物吗？试试我们的',
     footer_link: 'AI图片描述生成器',
-    tool_name: 'ITGPT'
+    tool_name: 'ITGPT',
+    custom_negative: '自定义负面提示词 (可选)',
+    custom_negative_placeholder: '例如: low quality, watermark, text... (AI 将会尝试在生成结果中排除这些元素)',
+    url_error: '无效的图片 URL。请确保链接以 .jpg, .png, .webp 或 .jpeg 结尾。',
+    url_error_cors: '无法加载图片。链接可能被阻止或不支持跨域(CORS)。请尝试下载图片后上传。',
+    analysis_model_label: '分析模型'
   },
   en: {
     title_image: 'Free Image to Prompt Generator',
     title_text: 'AI Text to Prompt Generator',
     title_video: 'Sora Video to Prompt Generator',
+    title_builder: 'AI Prompt Fill Builder',
     subtitle_image: 'Convert images to prompts to generate your own images',
     subtitle_text: 'Generate detailed Stable Diffusion and Midjourney prompts from simple ideas',
     subtitle_video: 'Analyze video content to generate detailed prompts for Sora models',
+    subtitle_builder: 'Build high-quality prompts quickly using structured templates and random inspiration',
     tab_image: 'Image to Prompt',
     tab_text: 'Text to Prompt',
     tab_video: 'Video to Prompt',
+    tab_builder: 'Prompt Fill',
     upload_btn: 'Upload Image',
     upload_video_btn: 'Upload Video',
     url_btn: 'Image URL',
@@ -130,7 +152,12 @@ const TEXTS: Record<string, any> = {
     result_label: 'Result',
     footer_text: 'Want to analyze specific aspects like art style? Try our',
     footer_link: 'AI Image Description Generator',
-    tool_name: 'ITGPT'
+    tool_name: 'ITGPT',
+    custom_negative: 'Custom Negative Prompt (Optional)',
+    custom_negative_placeholder: 'e.g., low quality, watermark, text... (AI will exclude these)',
+    url_error: 'Invalid Image URL. Please ensure the link ends with .jpg, .png, .webp, or .jpeg.',
+    url_error_cors: 'Failed to load image. The link might be blocked or does not support CORS. Try downloading and uploading instead.',
+    analysis_model_label: 'Analysis Model'
   }
 };
 
@@ -140,17 +167,36 @@ const App: React.FC = () => {
   const t = TEXTS[uiLanguage];
 
   // Tabs
-  const [activeTab, setActiveTab] = useState<'image' | 'text' | 'video'>('image');
+  const [activeTab, setActiveTab] = useState<'image' | 'text' | 'video' | 'builder'>('image');
 
   // API Key State
   const [apiKey, setApiKey] = useState<string>('');
   const [isApiKeyModalOpen, setIsApiKeyModalOpen] = useState(false);
 
-  // Initialize API Key from localStorage
+  // History State
+  const [history, setHistory] = useState<HistoryItem[]>([]);
+  const [isHistoryModalOpen, setIsHistoryModalOpen] = useState(false);
+
+  // Image Generation Modal State
+  const [isImageGenModalOpen, setIsImageGenModalOpen] = useState(false);
+  const [genModalPrompt, setGenModalPrompt] = useState('');
+
+  // Analysis Model State
+  const [analysisModel, setAnalysisModel] = useState<LLMModel>('gemini-2.5-flash');
+
+  // Initialize API Key and History from localStorage
   useEffect(() => {
     const storedKey = localStorage.getItem('gemini_api_key');
     if (storedKey) {
       setApiKey(storedKey);
+    }
+    try {
+      const storedHistory = localStorage.getItem('prompt_history');
+      if (storedHistory) {
+        setHistory(JSON.parse(storedHistory));
+      }
+    } catch (e) {
+      console.error("Failed to load history", e);
     }
   }, []);
 
@@ -159,13 +205,35 @@ const App: React.FC = () => {
     localStorage.setItem('gemini_api_key', key);
   };
 
+  const saveToHistory = (item: HistoryItem) => {
+    const newHistory = [item, ...history].slice(0, 10); // Keep last 10 items to save space
+    setHistory(newHistory);
+    try {
+      localStorage.setItem('prompt_history', JSON.stringify(newHistory));
+    } catch (e) {
+      console.warn("Storage quota exceeded, history might not persist.");
+    }
+  };
+
+  const clearHistory = () => {
+    setHistory([]);
+    localStorage.removeItem('prompt_history');
+  };
+
+  const deleteHistoryItem = (id: string) => {
+    const newHistory = history.filter(h => h.id !== id);
+    setHistory(newHistory);
+    localStorage.setItem('prompt_history', JSON.stringify(newHistory));
+  };
+
   // Image to Prompt State
   const [currentImage, setCurrentImage] = useState<string | null>(null);
   const [mimeType, setMimeType] = useState<string>('');
   const [selectedModel, setSelectedModel] = useState<ModelType>('general');
-  const [promptLanguage, setPromptLanguage] = useState<string>('zh'); // Default changed to 'zh'
+  const [promptLanguage, setPromptLanguage] = useState<string>('zh'); 
   const [inputType, setInputType] = useState<'upload' | 'url'>('upload');
   const [imageUrlInput, setImageUrlInput] = useState('');
+  const [negativePromptInput, setNegativePromptInput] = useState('');
   const [analysisState, setAnalysisState] = useState<AnalysisState>({
     isLoading: false,
     error: null,
@@ -175,8 +243,9 @@ const App: React.FC = () => {
   // Video to Prompt State
   const [currentVideo, setCurrentVideo] = useState<string | null>(null);
   const [videoMimeType, setVideoMimeType] = useState<string>('');
+  const [videoNegativePromptInput, setVideoNegativePromptInput] = useState('');
 
-  // Text to Prompt State
+  // Text/Builder to Prompt State
   const [textInput, setTextInput] = useState('');
   const [textResult, setTextResult] = useState('');
   const [isTextLoading, setIsTextLoading] = useState(false);
@@ -192,10 +261,26 @@ const App: React.FC = () => {
   const handleUrlSubmit = async () => {
     if (!imageUrlInput) return;
     
+    // Valid image extensions
+    const validExtensions = /\.(jpeg|jpg|png|webp|bmp|gif)$/i;
+    // Basic URL validation
+    try {
+       new URL(imageUrlInput);
+    } catch (_) {
+       setAnalysisState({ isLoading: false, error: t.url_error, result: null });
+       return;
+    }
+
+    if (!validExtensions.test(imageUrlInput)) {
+       // Warning but let them try if they really want, or block. Let's block for safety.
+       setAnalysisState({ isLoading: false, error: t.url_error, result: null });
+       return;
+    }
+    
     setAnalysisState({ isLoading: true, error: null, result: null });
     try {
       const response = await fetch(imageUrlInput);
-      if (!response.ok) throw new Error("Failed to load image from URL");
+      if (!response.ok) throw new Error("Failed to load image");
       const blob = await response.blob();
       
       const reader = new FileReader();
@@ -210,7 +295,7 @@ const App: React.FC = () => {
     } catch (e: any) {
        setAnalysisState({ 
          isLoading: false, 
-         error: uiLanguage === 'zh' ? "无法加载图片 URL (可能受跨域限制)，请尝试下载后上传。" : "Failed to load image URL (CORS restricted), please download and upload.", 
+         error: t.url_error_cors,
          result: null 
        });
     }
@@ -230,8 +315,22 @@ const App: React.FC = () => {
 
     setAnalysisState({ isLoading: true, error: null, result: null });
     try {
-      const result = await generatePromptFromImage(currentImage, mimeType, selectedModel, promptLanguage, apiKey);
+      const result = await generatePromptFromImage(currentImage, mimeType, selectedModel, promptLanguage, apiKey, negativePromptInput, analysisModel);
       setAnalysisState({ isLoading: false, error: null, result });
+      
+      // Save to History
+      saveToHistory({
+        id: Date.now().toString(),
+        timestamp: Date.now(),
+        type: 'image',
+        inputPreview: `data:${mimeType};base64,${currentImage}`,
+        fullInputData: currentImage,
+        mimeType: mimeType,
+        result: result,
+        model: selectedModel,
+        language: promptLanguage
+      });
+
     } catch (error: any) {
       setAnalysisState({ 
         isLoading: false, 
@@ -254,8 +353,20 @@ const App: React.FC = () => {
 
     setAnalysisState({ isLoading: true, error: null, result: null });
     try {
-      const result = await generatePromptFromVideo(currentVideo, videoMimeType, promptLanguage, apiKey);
+      const result = await generatePromptFromVideo(currentVideo, videoMimeType, promptLanguage, apiKey, videoNegativePromptInput, analysisModel);
       setAnalysisState({ isLoading: false, error: null, result });
+
+      // Save to History
+      saveToHistory({
+        id: Date.now().toString(),
+        timestamp: Date.now(),
+        type: 'video',
+        inputPreview: "Video File", // Don't save large base64 video to storage
+        fullInputData: "", // Too large
+        result: result,
+        language: promptLanguage
+      });
+
     } catch (error: any) {
       setAnalysisState({ 
         isLoading: false, 
@@ -273,13 +384,81 @@ const App: React.FC = () => {
     setIsTextLoading(true);
     setTextResult('');
     try {
-      const result = await generatePromptFromText(textInput, apiKey);
+      const result = await generatePromptFromText(textInput, apiKey, promptLanguage, analysisModel);
       setTextResult(result);
+
+      // Save to History
+      saveToHistory({
+        id: Date.now().toString(),
+        timestamp: Date.now(),
+        type: 'text',
+        inputPreview: textInput,
+        result: result
+      });
+
     } catch (error) {
       console.error(error);
       setTextResult(uiLanguage === 'zh' ? "生成失败，请重试。" : "Generation failed, please try again.");
     } finally {
       setIsTextLoading(false);
+    }
+  };
+
+  // Handlers - Builder
+  const handleBuilderGenerate = async (constructedPrompt: string, useAI: boolean) => {
+     if (!constructedPrompt.trim()) return;
+     
+     if (useAI) {
+       if (!checkApiKey()) return;
+       setIsTextLoading(true);
+       try {
+         const result = await generatePromptFromText(constructedPrompt, apiKey, promptLanguage, analysisModel);
+         return result;
+       } catch (error) {
+         console.error(error);
+         alert(uiLanguage === 'zh' ? "增强失败，请重试。" : "Enhancement failed, please try again.");
+         return "";
+       } finally {
+         setIsTextLoading(false);
+       }
+     } else {
+       setTextResult(constructedPrompt);
+       return constructedPrompt;
+     }
+  };
+
+  const openImageGenerator = (prompt: string) => {
+     if (!checkApiKey()) return;
+     setGenModalPrompt(prompt);
+     setIsImageGenModalOpen(true);
+  };
+
+  const restoreHistoryItem = (item: HistoryItem) => {
+    const targetTab = (item.type === 'image' || item.type === 'video' || item.type === 'text') ? item.type : 'image';
+    setActiveTab(targetTab);
+    
+    if (item.type === 'image' && item.fullInputData) {
+      setCurrentImage(item.fullInputData);
+      setMimeType(item.mimeType || 'image/png');
+      setSelectedModel(item.model || 'general');
+      setPromptLanguage(item.language || 'en');
+      setAnalysisState({
+        isLoading: false,
+        error: null,
+        result: item.result as PromptResult
+      });
+    } else if (item.type === 'video') {
+       setAnalysisState({
+         isLoading: false,
+         error: null,
+         result: item.result as PromptResult
+       });
+       if (!currentVideo) {
+         setAnalysisState(prev => ({...prev, error: "Note: Original video file not saved in history. Please re-upload to regenerate."}));
+       }
+    } else if (item.type === 'text') {
+      setTextInput(item.inputPreview);
+      setTextResult(item.result as string);
     }
   };
 
@@ -299,6 +478,7 @@ const App: React.FC = () => {
     switch(activeTab) {
       case 'video': return t.title_video;
       case 'text': return t.title_text;
+      case 'builder': return t.title_builder;
       case 'image': 
       default: return t.title_image;
     }
@@ -308,10 +488,32 @@ const App: React.FC = () => {
     switch(activeTab) {
       case 'video': return t.subtitle_video;
       case 'text': return t.subtitle_text;
+      case 'builder': return t.subtitle_builder;
       case 'image': 
       default: return t.subtitle_image;
     }
   };
+
+  // Helper component for Analysis Model Selection
+  const AnalysisModelSelector = () => (
+    <div className="flex items-center space-x-2">
+      <label className="text-sm font-bold text-slate-700 dark:text-slate-300 hidden md:block whitespace-nowrap">
+        {t.analysis_model_label}:
+      </label>
+      <div className="relative w-40 md:w-48">
+         <select
+           value={analysisModel}
+           onChange={(e) => setAnalysisModel(e.target.value as LLMModel)}
+           className="w-full appearance-none bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 py-1.5 px-3 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-purple-500"
+         >
+           {ANALYSIS_MODELS.map(m => (
+             <option key={m.id} value={m.id}>{m.name}</option>
+           ))}
+         </select>
+         <ChevronDownIcon className="absolute right-2 top-2 w-4 h-4 text-slate-400 pointer-events-none" />
+      </div>
+    </div>
+  );
 
   return (
     <div className="min-h-screen bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 font-sans flex flex-col transition-colors duration-200">
@@ -320,6 +522,22 @@ const App: React.FC = () => {
         onClose={() => setIsApiKeyModalOpen(false)} 
         onSave={handleSaveApiKey}
         initialKey={apiKey}
+      />
+
+      <HistoryModal
+        isOpen={isHistoryModalOpen}
+        onClose={() => setIsHistoryModalOpen(false)}
+        history={history}
+        onRestore={restoreHistoryItem}
+        onClear={clearHistory}
+        onDelete={deleteHistoryItem}
+      />
+
+      <ImageGeneratorModal
+        isOpen={isImageGenModalOpen}
+        onClose={() => setIsImageGenModalOpen(false)}
+        prompt={genModalPrompt}
+        apiKey={apiKey}
       />
 
       {/* Navbar */}
@@ -334,11 +552,19 @@ const App: React.FC = () => {
           
           <div className="flex items-center space-x-4">
              <button 
+                onClick={() => setIsHistoryModalOpen(true)}
+                className="flex items-center space-x-1 px-3 py-2 rounded-lg transition-colors text-sm font-medium text-slate-600 dark:text-slate-300 hover:text-purple-600 dark:hover:text-purple-400 hover:bg-slate-50 dark:hover:bg-slate-800"
+             >
+                <HistoryIcon className="w-4 h-4" />
+                <span className="hidden sm:inline">{t.history}</span>
+             </button>
+
+             <button 
                 onClick={() => setIsApiKeyModalOpen(true)}
                 className={`flex items-center space-x-1 px-3 py-2 rounded-lg transition-colors text-sm font-medium ${apiKey ? 'text-green-600 dark:text-green-400 bg-green-50 dark:bg-green-900/20' : 'text-slate-600 dark:text-slate-300 hover:text-purple-600 dark:hover:text-purple-400 hover:bg-slate-50 dark:hover:bg-slate-800'}`}
              >
                 <KeyIcon className="w-4 h-4" />
-                <span>{apiKey ? 'API Key Set' : 'Set API Key'}</span>
+                <span className="hidden sm:inline">{apiKey ? 'API Key Set' : 'Set API Key'}</span>
              </button>
              <div className="h-6 w-px bg-slate-200 dark:bg-slate-700 mx-2"></div>
              
@@ -366,8 +592,8 @@ const App: React.FC = () => {
         </div>
 
         {/* Tab Switcher */}
-        <div className="flex justify-center mb-8 border-b border-slate-200 dark:border-slate-800">
-          <div className="flex space-x-8">
+        <div className="flex justify-center mb-8 border-b border-slate-200 dark:border-slate-800 overflow-x-auto">
+          <div className="flex space-x-8 min-w-max px-4">
             <button 
               onClick={() => setActiveTab('image')}
               className={`flex items-center space-x-2 px-4 py-4 border-b-2 font-semibold transition-colors ${activeTab === 'image' ? 'border-purple-600 text-purple-600 dark:text-purple-400 dark:border-purple-400' : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-300'}`}
@@ -383,6 +609,13 @@ const App: React.FC = () => {
               <span>{t.tab_text}</span>
             </button>
             <button 
+              onClick={() => setActiveTab('builder')}
+              className={`flex items-center space-x-2 px-4 py-4 border-b-2 font-semibold transition-colors ${activeTab === 'builder' ? 'border-purple-600 text-purple-600 dark:text-purple-400 dark:border-purple-400' : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-300'}`}
+            >
+              <GridIcon className="w-5 h-5" />
+              <span>{t.tab_builder}</span>
+            </button>
+            <button 
               onClick={() => setActiveTab('video')}
               className={`flex items-center space-x-2 px-4 py-4 border-b-2 font-semibold transition-colors ${activeTab === 'video' ? 'border-purple-600 text-purple-600 dark:text-purple-400 dark:border-purple-400' : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-300'}`}
             >
@@ -392,12 +625,19 @@ const App: React.FC = () => {
           </div>
         </div>
 
+        {/* Global Controls Row (For Language / Analysis Model) */}
+        <div className="flex justify-end mb-6 px-4">
+           {/* We inject the analysis model selector here for easy access across tabs */}
+           <AnalysisModelSelector />
+        </div>
+
         {/* --- Image to Prompt View --- */}
         {activeTab === 'image' && (
           <div className="bg-white dark:bg-slate-900 rounded-2xl p-1 mb-8 animate-fade-in transition-colors duration-200">
              <div className="grid grid-cols-1 md:grid-cols-2 gap-8 mb-8">
                 {/* Left Column: Upload */}
                 <div className="flex flex-col">
+                  {/* Upload logic (omitted for brevity, same as existing) */}
                   <div className="flex space-x-1 mb-0">
                      <button 
                         onClick={() => setInputType('upload')}
@@ -439,6 +679,19 @@ const App: React.FC = () => {
                           <p className="text-xs text-slate-400 dark:text-slate-500">{t.cors_note}</p>
                        </div>
                     )}
+                  </div>
+
+                  {/* Negative Prompt Input */}
+                  <div className="mt-4">
+                     <label className="block text-sm font-bold text-slate-700 dark:text-slate-300 mb-2">
+                       {t.custom_negative}
+                     </label>
+                     <textarea
+                       value={negativePromptInput}
+                       onChange={(e) => setNegativePromptInput(e.target.value)}
+                       placeholder={t.custom_negative_placeholder}
+                       className="w-full h-24 p-3 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-sm text-slate-700 dark:text-slate-300 focus:outline-none focus:ring-2 focus:ring-purple-500 placeholder-slate-400"
+                     />
                   </div>
                 </div>
 
@@ -534,9 +787,12 @@ const App: React.FC = () => {
                         t.generate
                       )}
                     </button>
-                    <a href="#" className="text-purple-600 dark:text-purple-400 text-sm font-medium hover:underline flex items-center">
+                    <button 
+                       onClick={() => setIsHistoryModalOpen(true)}
+                       className="text-purple-600 dark:text-purple-400 text-sm font-medium hover:underline flex items-center"
+                    >
                       {t.history}
-                    </a>
+                    </button>
                  </div>
                </div>
 
@@ -549,7 +805,10 @@ const App: React.FC = () => {
                  )}
                  
                  {analysisState.result ? (
-                   <PromptResultCard result={analysisState.result} />
+                   <PromptResultCard 
+                     result={analysisState.result} 
+                     onGenerateImage={() => openImageGenerator(analysisState.result!.prompt)}
+                   />
                  ) : (
                     <div className="relative group">
                        <textarea
@@ -565,128 +824,77 @@ const App: React.FC = () => {
           </div>
         )}
 
-        {/* --- Video to Prompt View --- */}
+        {/* --- Video View (unchanged logic) --- */}
         {activeTab === 'video' && (
-          <div className="bg-white dark:bg-slate-900 rounded-2xl p-1 mb-8 animate-fade-in transition-colors duration-200">
-             <div className="grid grid-cols-1 md:grid-cols-2 gap-8 mb-8">
-                {/* Left Column: Upload */}
-                <div className="flex flex-col">
-                  <div className="flex space-x-1 mb-0">
-                     <button 
-                        className={`px-5 py-2.5 text-sm font-semibold rounded-t-lg transition-colors border-t border-x bg-purple-50 dark:bg-purple-900/20 border-purple-100 dark:border-purple-900 text-purple-700 dark:text-purple-300`}
-                     >
-                       {t.upload_video_btn}
-                     </button>
-                  </div>
-
-                  <div className="bg-slate-50 dark:bg-slate-800/50 rounded-xl rounded-tl-none border border-slate-200 dark:border-slate-700 p-6 h-64 transition-colors duration-200">
-                     <VideoUploader 
-                       onVideoSelected={handleVideoSelected} 
-                       isLoading={analysisState.isLoading}
-                       currentVideo={currentVideo}
-                       mimeType={videoMimeType}
-                     />
-                  </div>
-                </div>
-
-                {/* Right Column: Preview */}
-                <div className="flex flex-col">
-                   <div className="mb-2.5 py-2.5 text-sm font-bold text-slate-900 dark:text-white">{t.preview_video}</div>
-                   <div className="bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-700 p-6 h-64 flex items-center justify-center relative overflow-hidden transition-colors duration-200">
-                     {currentVideo ? (
-                       <video src={`data:${videoMimeType};base64,${currentVideo}`} controls className="max-h-full max-w-full object-contain rounded shadow-sm z-10" />
-                     ) : (
-                       <div className="text-center">
-                         <div className="w-16 h-16 bg-slate-200 dark:bg-slate-700 rounded-xl mx-auto mb-4 flex items-center justify-center">
-                            <VideoIcon className="w-8 h-8 text-slate-400 dark:text-slate-500" />
-                         </div>
-                         <p className="text-slate-500 dark:text-slate-400 text-sm">{t.preview_video_placeholder}</p>
-                       </div>
-                     )}
-                     {analysisState.isLoading && (
-                        <div className="absolute inset-0 bg-white/80 dark:bg-slate-900/80 z-20 flex flex-col items-center justify-center backdrop-blur-sm">
-                           <LoadingIcon className="w-10 h-10 text-purple-600 dark:text-purple-400 mb-3" />
-                           <p className="text-purple-600 dark:text-purple-400 font-medium">{t.analyzing}</p>
-                        </div>
-                     )}
-                   </div>
-                </div>
-             </div>
-
-             <div className="border-t border-slate-100 dark:border-slate-800 pt-8">
-               {/* Language & Actions */}
-               <div className="mb-8">
-                 <label className="block text-sm font-bold text-slate-900 dark:text-white mb-2">{t.prompt_lang}</label>
-                 <div className="relative w-full md:w-64 mb-6">
-                   <select 
-                     value={promptLanguage}
-                     onChange={(e) => setPromptLanguage(e.target.value)}
-                     className="w-full appearance-none bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 py-2.5 px-4 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent cursor-pointer"
-                   >
-                     {PROMPT_LANGUAGES.map((lang) => (
-                       <option key={lang.code} value={lang.code}>{lang.label}</option>
-                     ))}
-                   </select>
-                   <ChevronDownIcon className="absolute right-3 top-3.5 w-4 h-4 text-slate-500 pointer-events-none" />
-                 </div>
-
-                 <div className="flex items-center space-x-4">
-                    <button 
-                      onClick={handleVideoGenerate}
-                      disabled={!currentVideo || analysisState.isLoading}
-                      className={`
-                        px-6 py-2.5 rounded-lg font-bold text-white shadow-sm transition-all text-lg
-                        ${!currentVideo || analysisState.isLoading 
-                          ? 'bg-slate-300 dark:bg-slate-700 cursor-not-allowed' 
-                          : 'bg-purple-600 hover:bg-purple-700 dark:hover:bg-purple-500 hover:shadow-purple-500/25 active:scale-95'}
-                      `}
-                    >
-                      {analysisState.isLoading ? (
-                        <div className="flex items-center">
-                          <LoadingIcon className="w-5 h-5 mr-2" />
-                          {t.generating}
-                        </div>
-                      ) : (
-                        t.generate
-                      )}
-                    </button>
-                    <a href="#" className="text-purple-600 dark:text-purple-400 text-sm font-medium hover:underline flex items-center">
-                      {t.history}
-                    </a>
-                 </div>
-               </div>
-
-               {/* Result Area */}
-               <div className="bg-white dark:bg-slate-900 transition-colors duration-200">
-                 {analysisState.error && (
-                    <div className="mb-4 p-4 bg-red-50 dark:bg-red-900/20 text-red-600 dark:text-red-400 rounded-lg text-sm flex items-center">
-                       <span className="mr-2">⚠️</span> {analysisState.error}
+           <div className="bg-white dark:bg-slate-900 rounded-2xl p-1 mb-8 animate-fade-in transition-colors duration-200">
+              {/* Reuse the existing video UI layout, omitted for brevity but ensuring the structure remains */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-8 mb-8">
+                 <div className="flex flex-col">
+                    {/* ... Upload and Input UI ... */}
+                    <div className="flex space-x-1 mb-0">
+                       <button className={`px-5 py-2.5 text-sm font-semibold rounded-t-lg transition-colors border-t border-x bg-purple-50 dark:bg-purple-900/20 border-purple-100 dark:border-purple-900 text-purple-700 dark:text-purple-300`}>
+                          {t.upload_video_btn}
+                       </button>
                     </div>
-                 )}
-                 
-                 {analysisState.result ? (
-                   <PromptResultCard result={analysisState.result} />
-                 ) : (
-                    <div className="relative group">
-                       <textarea
-                         readOnly
-                         value={''}
-                         placeholder={t.result_placeholder}
-                         className="w-full h-40 p-4 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-700 dark:text-slate-300 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-purple-500 resize-none font-mono text-sm leading-relaxed"
-                       />
+                    <div className="bg-slate-50 dark:bg-slate-800/50 rounded-xl rounded-tl-none border border-slate-200 dark:border-slate-700 p-6 h-64 transition-colors duration-200">
+                       <VideoUploader onVideoSelected={handleVideoSelected} isLoading={analysisState.isLoading} currentVideo={currentVideo} mimeType={videoMimeType} />
                     </div>
-                 )}
-               </div>
-             </div>
-          </div>
+                    <div className="mt-4">
+                       <label className="block text-sm font-bold text-slate-700 dark:text-slate-300 mb-2">{t.custom_negative}</label>
+                       <textarea value={videoNegativePromptInput} onChange={(e) => setVideoNegativePromptInput(e.target.value)} placeholder={t.custom_negative_placeholder} className="w-full h-24 p-3 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-purple-500" />
+                    </div>
+                 </div>
+                 <div className="flex flex-col">
+                    <div className="mb-2.5 py-2.5 text-sm font-bold text-slate-900 dark:text-white">{t.preview_video}</div>
+                    <div className="bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-700 p-6 h-64 flex items-center justify-center relative overflow-hidden">
+                       {currentVideo ? <video src={`data:${videoMimeType};base64,${currentVideo}`} controls className="max-h-full max-w-full object-contain rounded shadow-sm z-10" /> : <div className="text-center"><VideoIcon className="w-8 h-8 text-slate-400 mx-auto mb-4" /><p className="text-slate-500 text-sm">{t.preview_video_placeholder}</p></div>}
+                       {analysisState.isLoading && <div className="absolute inset-0 bg-white/80 dark:bg-slate-900/80 z-20 flex flex-col items-center justify-center"><LoadingIcon className="w-10 h-10 text-purple-600 mb-3" /><p className="text-purple-600 font-medium">{t.analyzing}</p></div>}
+                    </div>
+                 </div>
+              </div>
+              <div className="border-t border-slate-100 dark:border-slate-800 pt-8">
+                 <div className="mb-8">
+                    <label className="block text-sm font-bold text-slate-900 dark:text-white mb-2">{t.prompt_lang}</label>
+                    <div className="relative w-full md:w-64 mb-6">
+                       <select value={promptLanguage} onChange={(e) => setPromptLanguage(e.target.value)} className="w-full appearance-none bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 py-2.5 px-4 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 cursor-pointer">
+                          {PROMPT_LANGUAGES.map((lang) => <option key={lang.code} value={lang.code}>{lang.label}</option>)}
+                       </select>
+                       <ChevronDownIcon className="absolute right-3 top-3.5 w-4 h-4 text-slate-500 pointer-events-none" />
+                    </div>
+                    <div className="flex items-center space-x-4">
+                       <button onClick={handleVideoGenerate} disabled={!currentVideo || analysisState.isLoading} className={`px-6 py-2.5 rounded-lg font-bold text-white shadow-sm transition-all text-lg ${!currentVideo || analysisState.isLoading ? 'bg-slate-300 dark:bg-slate-700 cursor-not-allowed' : 'bg-purple-600 hover:bg-purple-700 hover:shadow-purple-500/25'}`}>{analysisState.isLoading ? <div className="flex items-center"><LoadingIcon className="w-5 h-5 mr-2" />{t.generating}</div> : t.generate}</button>
+                    </div>
+                 </div>
+                 <div className="bg-white dark:bg-slate-900">
+                    {analysisState.error && <div className="mb-4 p-4 bg-red-50 text-red-600 rounded-lg text-sm flex items-center"><span className="mr-2">⚠️</span> {analysisState.error}</div>}
+                    {analysisState.result ? <PromptResultCard result={analysisState.result} onGenerateImage={() => openImageGenerator(analysisState.result!.prompt)} /> : <div className="relative group"><textarea readOnly placeholder={t.result_placeholder} className="w-full h-40 p-4 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg resize-none font-mono text-sm" /></div>}
+                 </div>
+              </div>
+           </div>
         )}
 
         {/* --- Text to Prompt View --- */}
         {activeTab === 'text' && (
           <div className="bg-white dark:bg-slate-900 rounded-2xl mb-8 animate-fade-in transition-colors duration-200">
-             <div className="flex flex-col md:flex-row gap-6 items-stretch">
-               
-               {/* Left: Input */}
+             <div className="px-6 pt-6 pb-0">
+               <div className="flex items-center space-x-4 mb-4">
+                 <label className="text-sm font-bold text-slate-900 dark:text-white whitespace-nowrap">{t.prompt_lang}</label>
+                 <div className="relative w-48">
+                   <select 
+                     value={promptLanguage}
+                     onChange={(e) => setPromptLanguage(e.target.value)}
+                     className="w-full appearance-none bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 py-2 px-4 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent cursor-pointer text-sm"
+                   >
+                     {PROMPT_LANGUAGES.map((lang) => (
+                       <option key={lang.code} value={lang.code}>{lang.label}</option>
+                     ))}
+                   </select>
+                   <ChevronDownIcon className="absolute right-3 top-2.5 w-4 h-4 text-slate-500 pointer-events-none" />
+                 </div>
+               </div>
+             </div>
+
+             <div className="flex flex-col md:flex-row gap-6 items-stretch p-6 pt-0">
                <div className="flex-1 flex flex-col">
                  <h2 className="text-lg font-bold text-slate-900 dark:text-white mb-3">{t.text_input_label}</h2>
                  <div className="flex-grow flex flex-col">
@@ -696,19 +904,11 @@ const App: React.FC = () => {
                       placeholder={t.text_input_placeholder}
                       className="w-full h-64 p-4 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-700 dark:text-slate-300 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-purple-100 dark:focus:ring-purple-900/30 focus:border-purple-500 resize-none font-mono text-sm leading-relaxed shadow-sm transition-all"
                    />
-                   
-                   {/* Action Buttons */}
                    <div className="mt-4 flex flex-wrap gap-3">
                      <button 
                        onClick={handleTextGenerate}
                        disabled={isTextLoading || !textInput.trim()}
-                       className={`
-                         flex items-center space-x-2 px-5 py-2 rounded-lg border font-medium transition-all
-                         ${isTextLoading 
-                            ? 'bg-purple-100 dark:bg-purple-900/40 border-purple-200 dark:border-purple-800 text-purple-400 cursor-wait'
-                            : 'bg-purple-50 dark:bg-purple-900/20 border-purple-200 dark:border-purple-800 text-purple-700 dark:text-purple-300 hover:bg-purple-100 dark:hover:bg-purple-900/40 hover:border-purple-300'
-                         }
-                       `}
+                       className={`flex items-center space-x-2 px-5 py-2 rounded-lg border font-medium transition-all ${isTextLoading ? 'bg-purple-100 dark:bg-purple-900/40 border-purple-200 dark:border-purple-800 text-purple-400 cursor-wait' : 'bg-purple-50 dark:bg-purple-900/20 border-purple-200 dark:border-purple-800 text-purple-700 dark:text-purple-300 hover:bg-purple-100 dark:hover:bg-purple-900/40 hover:border-purple-300'}`}
                      >
                        {isTextLoading ? <LoadingIcon className="w-4 h-4" /> : <WandIcon className="w-4 h-4" />}
                        <span>{t.magic_enhance}</span>
@@ -724,23 +924,15 @@ const App: React.FC = () => {
                    </div>
                  </div>
                </div>
-
-               {/* Center Arrow (Desktop) */}
                <div className="hidden md:flex items-center justify-center pt-8">
                  <ChevronsRightIcon className="w-8 h-8 text-purple-600/50 dark:text-purple-400/50" />
                </div>
-
-               {/* Right: Output */}
                <div className="flex-1 flex flex-col">
                  <div className="flex justify-between items-center mb-3">
                     <h2 className="text-lg font-bold text-slate-900 dark:text-white">{t.result_label}</h2>
                     <div className="flex space-x-1">
-                       <button className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded transition-colors" title="Undo">
-                          <RotateCcwIcon className="w-4 h-4" />
-                       </button>
-                       <button className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded transition-colors" title="Redo">
-                          <RotateCwIcon className="w-4 h-4" />
-                       </button>
+                       <button className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded transition-colors" title="Undo"><RotateCcwIcon className="w-4 h-4" /></button>
+                       <button className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded transition-colors" title="Redo"><RotateCwIcon className="w-4 h-4" /></button>
                     </div>
                  </div>
                  <div className="relative flex-grow">
@@ -753,6 +945,13 @@ const App: React.FC = () => {
                    {textResult && (
                      <div className="absolute top-4 right-4 flex space-x-2">
                         <button 
+                          onClick={() => openImageGenerator(textResult)}
+                          className="bg-white dark:bg-slate-700 p-2 rounded-md shadow-sm border border-slate-200 dark:border-slate-600 hover:border-purple-400 dark:hover:border-purple-400 hover:text-purple-600 dark:hover:text-purple-400 transition-all text-slate-500 dark:text-slate-400"
+                          title="Generate Image"
+                        >
+                           <ImageIcon className="w-4 h-4" />
+                        </button>
+                        <button 
                           onClick={copyTextResult}
                           className="bg-white dark:bg-slate-700 p-2 rounded-md shadow-sm border border-slate-200 dark:border-slate-600 hover:border-purple-400 dark:hover:border-purple-400 hover:text-purple-600 dark:hover:text-purple-400 transition-all text-slate-500 dark:text-slate-400"
                           title="Copy"
@@ -763,7 +962,25 @@ const App: React.FC = () => {
                    )}
                  </div>
                </div>
+             </div>
+          </div>
+        )}
 
+        {/* --- Prompt Builder Full Width View --- */}
+        {activeTab === 'builder' && (
+          <div className="bg-white dark:bg-slate-900 rounded-2xl mb-8 animate-fade-in transition-colors duration-200 overflow-hidden shadow-sm border border-slate-200 dark:border-slate-800">
+             <div className="h-[800px]">
+                 <PromptBuilder 
+                   onGenerate={async (prompt, useAI) => {
+                     const finalPrompt = await handleBuilderGenerate(prompt, useAI);
+                     if (finalPrompt) {
+                        openImageGenerator(finalPrompt);
+                     }
+                   }}
+                   isLoading={isTextLoading}
+                   language={uiLanguage}
+                   onGenerateImage={(prompt) => openImageGenerator(prompt)}
+                 />
              </div>
           </div>
         )}

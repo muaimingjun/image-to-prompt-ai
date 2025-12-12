@@ -1,12 +1,13 @@
 import React, { useState } from 'react';
 import { PromptResult } from '../types';
-import { CopyIcon, CheckIcon, SparklesIcon } from './Icon';
+import { CopyIcon, CheckIcon, SparklesIcon, PhotoIcon } from './Icon';
 
 interface PromptResultCardProps {
   result: PromptResult;
+  onGenerateImage?: () => void;
 }
 
-const PromptResultCard: React.FC<PromptResultCardProps> = ({ result }) => {
+const PromptResultCard: React.FC<PromptResultCardProps> = ({ result, onGenerateImage }) => {
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [copiedNegative, setCopiedNegative] = useState(false);
 
@@ -27,13 +28,24 @@ const PromptResultCard: React.FC<PromptResultCardProps> = ({ result }) => {
               <h3 className="font-semibold text-slate-800 dark:text-slate-100 leading-tight">提示词 (Prompt)</h3>
             </div>
           </div>
-          <button
-            onClick={() => handleCopy(result.prompt, setCopiedPrompt)}
-            className="flex items-center space-x-1.5 text-sm font-medium text-slate-600 dark:text-slate-300 hover:text-purple-600 dark:hover:text-purple-400 transition-colors px-3 py-1.5 rounded-lg hover:bg-white dark:hover:bg-slate-600 border border-transparent hover:border-slate-200 dark:hover:border-slate-500"
-          >
-            {copiedPrompt ? <CheckIcon className="w-4 h-4" /> : <CopyIcon className="w-4 h-4" />}
-            <span>{copiedPrompt ? '已复制 (Copied)' : '复制 (Copy)'}</span>
-          </button>
+          <div className="flex items-center space-x-2">
+            {onGenerateImage && (
+              <button
+                onClick={onGenerateImage}
+                className="flex items-center space-x-1.5 text-sm font-medium text-white bg-purple-600 hover:bg-purple-700 transition-colors px-3 py-1.5 rounded-lg shadow-sm"
+              >
+                <PhotoIcon className="w-4 h-4" />
+                <span>生成图片 (Generate)</span>
+              </button>
+            )}
+            <button
+              onClick={() => handleCopy(result.prompt, setCopiedPrompt)}
+              className="flex items-center space-x-1.5 text-sm font-medium text-slate-600 dark:text-slate-300 hover:text-purple-600 dark:hover:text-purple-400 transition-colors px-3 py-1.5 rounded-lg hover:bg-white dark:hover:bg-slate-600 border border-transparent hover:border-slate-200 dark:hover:border-slate-500"
+            >
+              {copiedPrompt ? <CheckIcon className="w-4 h-4" /> : <CopyIcon className="w-4 h-4" />}
+              <span>{copiedPrompt ? '已复制 (Copied)' : '复制 (Copy)'}</span>
+            </button>
+          </div>
         </div>
         <div className="p-6">
           <textarea
